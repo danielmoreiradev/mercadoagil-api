@@ -12,7 +12,7 @@ O MercadoÁgil registrava pedidos numa planilha e tinha sempre os mesmos problem
 
 ## Como rodar
 
-Requisito: Node.js 18 ou mais novo.
+Requisito: Node.js 22.13 ou mais novo (pedidos e cupons são gravados com o SQLite embutido no Node, sem dependência extra).
 
 ```bash
 git clone [https://github.com/BrunaStefany/mercadoagil](https://github.com/BrunaStefany/mercadoagil)
@@ -29,7 +29,7 @@ Ao abrir, o sistema carrega os dados de exemplo (`src/data/seed.js`) e mostra o 
 
 ```
 
-Para rodar a suíte de testes automatizados (28 testes validando cálculo, estoque e LGPD):
+Para rodar a suíte de testes automatizados (46 testes validando cálculo, estoque, LGPD, banco e API de pedidos):
 
 ```bash
 npm test
@@ -43,6 +43,14 @@ npm test
 3. `3` (Aplicar cupom): `BEMVINDO10`. Repita com `PDA15`.
 4. `4` (Ver resumo): o total deve ser **R$ 193,00**.
 5. `5` (Confirmar pedido), `0` para voltar, `6` (Relatórios), `1` (Exibir relatório completo).
+
+## API de pedidos
+
+Pedidos, itens e cupons ficam num banco SQLite, com migrations e relacionamentos. A API (`npm start`) permite criar, listar, consultar, aplicar cupom, confirmar e cancelar pedidos, e cada cliente só acessa os próprios pedidos (cabeçalho `X-Cliente-Id`).
+
+* [Referência das rotas](docs/pedidos/ROTAS.md)
+* [Tutorial do que foi implementado](docs/pedidos/TUTORIAL.md)
+* Roteiro de chamadas prontas: [`marketplace.http`](marketplace.http)
 
 ## Regras de negócio
 
@@ -130,6 +138,8 @@ Consideram **somente pedidos confirmados**: faturamento total, quantidade de ped
 │   ├── cli/                  # menus e interação com o usuário
 │   ├── config/               # regras de negócio centralizadas
 │   ├── data/                 # seed.js e seedCupons.js
+│   ├── database/             # conexão SQLite, migrations e models do banco (pedidos, itens, cupons)
+│   ├── routes/               # rotas HTTP de pedidos
 │   ├── models/               # Cliente, Vendedor, Produto, CupomDesconto, Estoque, Pedido
 │   ├── schemas/              # validações estruturadas com Zod
 │   ├── services/             # Marketplace.js e relatorios.js

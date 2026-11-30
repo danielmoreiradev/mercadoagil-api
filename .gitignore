@@ -1,3 +1,9 @@
+# Banco SQLite local (criado com DB_PATH ou npm run db:migrate)
+/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
 # Logs
 logs
 *.log
