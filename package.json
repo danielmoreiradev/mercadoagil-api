@@ -5,7 +5,12 @@
   "main": "index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test src/tests/**/*.js"
+    "test": "node --test src/tests/**/*.js",
+    "db:migrate": "node src/database/migrar.js",
+    "db:rollback": "node src/database/migrar.js --desfazer"
+  },
+  "engines": {
+    "node": ">=22.13"
   },
   "repository": {
     "type": "git",

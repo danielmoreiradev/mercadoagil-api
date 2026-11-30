@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Marketplace } from './services/Marketplace.js';
+import { tratarPedidos } from './routes/pedidosRoutes.js';
 
 const recursos = {
   clientes: {
@@ -67,19 +68,9 @@ export function criarServidor(marketplace = new Marketplace({ carregarDadosInici
       return responder(res, 404, { ok: false, erros: ['Rota não encontrada.'] });
     }
 
+    // Pedidos têm rotas próprias (ações e checagem de propriedade): src/routes/pedidosRoutes.js
     if (partes[1] === 'pedidos') {
-      if (partes.length === 2 && req.method === 'GET') {
-        return responder(res, 200, marketplace.listarPedidos());
-      }
-      if (partes.length === 2 && req.method === 'POST') {
-        try {
-          const resultado = marketplace.criarPedido(await lerJson(req));
-          return responder(res, resultado.ok ? 201 : 400, resultado);
-        } catch (falha) {
-          return responder(res, 400, { ok: false, erros: [falha.message] });
-        }
-      }
-      return responder(res, 405, { ok: false, erros: ['Método não permitido para pedidos.'] });
+      return tratarPedidos({ req, res, url, partes, marketplace, responder, lerJson });
     }
 
     const recurso = recursos[partes[1]];

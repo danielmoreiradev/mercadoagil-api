@@ -5,7 +5,7 @@ import {
   calcularComissoes,
 } from '../services/calculos.js';
 import { aplicarCupons } from '../services/descontos.js';
-import { STATUS_PEDIDO } from '../config/regras.js';
+import { STATUS_PEDIDO, TRANSICOES_STATUS } from '../config/regras.js';
 
 // ordem da lista em regras.js: aberto, confirmado, cancelado
 const [ABERTO, CONFIRMADO, CANCELADO] = STATUS_PEDIDO;
@@ -48,11 +48,31 @@ export class Pedido {
     return [...this.#cupons];
   }
 
+  /**
+   * Recria um pedido que veio do banco (usado pelo PedidosService).
+   * Itens e cupons entram direto, sem passar de novo pelas validações,
+   * porque já foram validados quando foram gravados.
+   * resumoFinal é a "foto" gravada na confirmação (null se nunca foi confirmado).
+   */
+  static restaurar({ id, clienteId, regiao, estoque, status, itens = [], cupons = [], resumoFinal = null }) {
+    const pedido = new Pedido({ id, clienteId, regiao, estoque });
+    pedido.#itens = itens.map((item) => ({ ...item }));
+    pedido.#cupons = [...cupons];
+    pedido.#status = status;
+    pedido.#resumoFinal = resumoFinal;
+    return pedido;
+  }
+
+  // Regra de status centralizada em regras.js (TRANSICOES_STATUS).
+  static podeMudarStatus(de, para) {
+    return (TRANSICOES_STATUS[de] ?? []).includes(para);
+  }
+
   // itens e cupons só mudam com o pedido aberto
   #exigirAberto() {
     return this.#status === ABERTO
       ? null
-      : { ok: false, erros: [`O pedido está ${this.#status} e não aceita mudanças.`] };
+      : { ok: false, erros: [`O pedido está ${this.#status} e não aceita mudanças.`], motivo: 'conflito' };
   }
 
   #subtotal() {
@@ -66,6 +86,7 @@ export class Pedido {
       ...resumo,
       itens: resumo.itens.map((item) => ({ ...item })),
       cupons: [...resumo.cupons],
+      descontos: (resumo.descontos ?? []).map((desconto) => ({ ...desconto })),
       repasses: resumo.repasses.map((repasse) => ({ ...repasse })),
     };
   }
@@ -121,10 +142,10 @@ export class Pedido {
     const subtotal = this.#subtotal();
 
     const descontos = this.#cupons.length === 0
-      ? { ok: true, dados: { descontoTotal: 0, temCupomFrete: false } }
+      ? { ok: true, dados: { descontoTotal: 0, temCupomFrete: false, descontos: [] } }
       : aplicarCupons(this.#cupons, subtotal);
     if (!descontos.ok) return descontos;
-    const { descontoTotal, temCupomFrete } = descontos.dados;
+    const { descontoTotal, temCupomFrete, descontos: detalheDescontos } = descontos.dados;
 
     const quantidadeTotal = this.#itens.reduce((soma, { quantidade }) => soma + quantidade, 0);
 
@@ -145,6 +166,7 @@ export class Pedido {
         clienteId: this.#clienteId,
         itens: this.#itens.map((item) => ({ ...item })),
         cupons: this.#cupons.map(({ codigo }) => codigo),
+        descontos: detalheDescontos.map((desconto) => ({ ...desconto })), // quanto cada cupom tirou
         subtotal,
         descontoTotal,
         frete,
@@ -171,10 +193,15 @@ export class Pedido {
   }
 
   confirmar() {
-    const bloqueio = this.#exigirAberto();
-    if (bloqueio) return bloqueio;
+    if (!Pedido.podeMudarStatus(this.#status, CONFIRMADO)) {
+      return {
+        ok: false,
+        erros: [`O pedido está ${this.#status} e não pode ser confirmado.`],
+        motivo: 'conflito',
+      };
+    }
     if (this.#itens.length === 0) {
-      return { ok: false, erros: ['Não dá para confirmar um pedido sem itens.'] };
+      return { ok: false, erros: ['Não dá para confirmar um pedido sem itens.'], motivo: 'validacao' };
     }
 
     // calcula ANTES de mexer no estoque: se algo estiver errado, nada sai
@@ -192,6 +219,7 @@ export class Pedido {
           const { nome } = this.#itens.find((i) => i.produtoId === produtoId);
           return `Estoque insuficiente: ${nome} (pedido ${pedido}, disponível ${disponivel})`;
         }),
+        motivo: 'conflito',
       };
     }
 
@@ -208,16 +236,17 @@ export class Pedido {
   }
 
   cancelar() {
-    if (this.#status === CANCELADO) {
-      return { ok: false, erros: ['O pedido já está cancelado.'] };
+    if (!Pedido.podeMudarStatus(this.#status, CANCELADO)) {
+      return { ok: false, erros: ['O pedido já está cancelado.'], motivo: 'conflito' };
     }
     // só pedido confirmado já tirou itens do estoque, então só ele devolve
-    if (this.#status === CONFIRMADO) {
+    const estoqueDevolvido = this.#status === CONFIRMADO;
+    if (estoqueDevolvido) {
       this.#estoque.devolver(
         this.#itens.map(({ produtoId, quantidade }) => ({ produtoId, quantidade }))
       );
     }
     this.#status = CANCELADO;
-    return { ok: true, dados: { id: this.#id, status: this.#status } };
+    return { ok: true, dados: { id: this.#id, status: this.#status, estoqueDevolvido } };
   }
 }

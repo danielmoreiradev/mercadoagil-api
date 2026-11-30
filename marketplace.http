@@ -120,20 +120,81 @@ Content-Type: application/json
   "valor": 12
 }
 
-### Criar e confirmar pedido; preço e vendedor são obtidos do cadastro do produto
+### ===== PEDIDOS =====
+### Todas as rotas de pedidos exigem o cabeçalho X-Cliente-Id (dono do pedido).
+### Rode os blocos abaixo em ordem num servidor recém-iniciado (npm start).
+### Detalhes: docs/pedidos/ROTAS.md
+
+### 1) Criar pedido de R$ 193,00 (nasce "aberto"; preço vem do cadastro do produto)
 POST {{baseUrl}}/pedidos
 Content-Type: application/json
+X-Cliente-Id: 1
 
 {
-  "clienteId": 1,
   "itens": [
-    { "produtoId": 1, "quantidade": 2 }
+    { "produtoId": 1, "quantidade": 1 },
+    { "produtoId": 4, "quantidade": 1 }
   ],
   "cupons": ["BEMVINDO10"]
 }
 
-### Listar pedidos criados
-GET {{baseUrl}}/pedidos
+### 2) Aplicar o segundo cupom no pedido 1
+POST {{baseUrl}}/pedidos/1/cupons
+Content-Type: application/json
+X-Cliente-Id: 1
+
+{ "codigo": "PDA15" }
+
+### 3) Consultar o pedido 1 (total esperado: 193)
+GET {{baseUrl}}/pedidos/1
+X-Cliente-Id: 1
+
+### 4) Confirmar o pedido 1 (baixa no estoque: Mouse 10 -> 9, Livro 12 -> 11)
+POST {{baseUrl}}/pedidos/1/confirmar
+X-Cliente-Id: 1
+
+### 5) Listar os pedidos do cliente 1 (filtro opcional por status)
+GET {{baseUrl}}/pedidos?status=confirmado
+X-Cliente-Id: 1
+
+### 6) Propriedade: o cliente 2 tenta ver o pedido do cliente 1 -> 403
+GET {{baseUrl}}/pedidos/1
+X-Cliente-Id: 2
+
+### 7) Falta de estoque: Teclado tem 1 unidade; criar e confirmar com 2 -> 409, nada é gravado
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+X-Cliente-Id: 1
+
+{
+  "itens": [
+    { "produtoId": 1, "quantidade": 1 },
+    { "produtoId": 2, "quantidade": 2 }
+  ],
+  "confirmar": true
+}
+
+### 8) Devolução: cancelar o pedido 1 confirmado devolve o estoque (estoqueDevolvido: true)
+POST {{baseUrl}}/pedidos/1/cancelar
+X-Cliente-Id: 1
+
+### 9) Regra de status: cancelar de novo -> 409
+POST {{baseUrl}}/pedidos/1/cancelar
+X-Cliente-Id: 1
+
+### 10) Pedido montado aos poucos: criar com um item e adicionar outro
+POST {{baseUrl}}/pedidos
+Content-Type: application/json
+X-Cliente-Id: 2
+
+{ "itens": [{ "produtoId": 5, "quantidade": 1 }] }
+
+### 11) Adicionar item ao pedido 2 (aberto)
+POST {{baseUrl}}/pedidos/2/itens
+Content-Type: application/json
+X-Cliente-Id: 2
+
+{ "produtoId": 8, "quantidade": 2 }
 
 ### Excluir cliente
 DELETE {{baseUrl}}/clientes/{{clienteId}}
@@ -144,5 +205,5 @@ DELETE {{baseUrl}}/vendedores/{{vendedorId}}
 ### Excluir produto
 DELETE {{baseUrl}}/produtos/{{produtoId}}
 
-### Excluir cupom (cupom seed pode ser excluído normalmente)
+### Excluir cupom (se o cupom já foi usado em algum pedido, a exclusão é recusada para preservar o histórico)
 DELETE {{baseUrl}}/cupons/{{cupomId}}

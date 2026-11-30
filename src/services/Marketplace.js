@@ -1,7 +1,6 @@
 import { Cliente } from '../models/Cliente.js';
 import { CupomDesconto } from '../models/CupomDesconto.js';
 import { Estoque } from '../models/Estoque.js';
-import { Pedido } from '../models/Pedido.js';
 import { Produto } from '../models/Produto.js';
 import { Vendedor } from '../models/vendedor.js';
 import {
@@ -15,6 +14,10 @@ import { clienteSchema } from '../schemas/clienteSchema.js';
 import { cupomSchema } from '../schemas/cupomSchema.js';
 import { produtoSchema } from '../schemas/produtoSchema.js';
 import { vendedorSchema } from '../schemas/vendedorSchema.js';
+import { abrirBanco } from '../database/conexao.js';
+import { migrar } from '../database/migrador.js';
+import { CupomModel } from '../database/models/CupomModel.js';
+import { PedidosService } from './PedidosService.js';
 
 const validar = (schema, entrada) => {
   const resultado = schema.safeParse(entrada);
@@ -41,16 +44,41 @@ export class Marketplace {
   #clientes = new Map();
   #vendedores = new Map();
   #produtos = new Map();
-  #cupons = new Map();
-  #pedidos = new Map();
   #estoque = new Estoque();
-  #proximoId = { cliente: 1, vendedor: 1, produto: 1, cupom: 1, pedido: 1 };
+  #proximoId = { cliente: 1, vendedor: 1, produto: 1 };
 
-  constructor({ carregarDadosIniciais = false } = {}) {
-    for (const modelo of cupons) {
-      const id = this.#proximoId.cupom++;
-      this.#cupons.set(id, { id, modelo, saida: () => ({ id, ...modelo.toJSON() }) });
-    }
+  // Pedidos, itens e cupons ficam no banco SQLite (src/database).
+  #banco;
+  #cupomModel;
+  #pedidosService;
+
+  /**
+   * @param {object} [opcoes]
+   * @param {boolean} [opcoes.carregarDadosIniciais] carrega clientes, vendedores e produtos do seed
+   * @param {import('node:sqlite').DatabaseSync} [opcoes.banco] conexão pronta (os testes usam);
+   *        sem ela, abre o banco de DB_PATH ou um banco em memória
+   */
+  constructor({ carregarDadosIniciais = false, banco = abrirBanco() } = {}) {
+    this.#banco = banco;
+    migrar(this.#banco); // cria as tabelas que faltarem
+    this.#cupomModel = new CupomModel(this.#banco);
+    cupons.forEach((cupom) => this.#cupomModel.criarSeNaoExistir(cupom));
+
+    this.#pedidosService = new PedidosService({
+      banco: this.#banco,
+      cupomModel: this.#cupomModel,
+      estoque: this.#estoque,
+      buscarCliente: (id) => {
+        const registro = this.#clientes.get(Number(id));
+        return registro ? { id: registro.id, regiao: registro.modelo.regiao } : null;
+      },
+      buscarProduto: (id) => {
+        const registro = this.#produtos.get(Number(id));
+        if (!registro) return null;
+        const { nome, preco, categoria, vendedorId } = registro.modelo;
+        return { id: registro.id, nome, preco, categoria, vendedorId };
+      },
+    });
 
     if (!carregarDadosIniciais) return;
 
@@ -385,167 +413,120 @@ export class Marketplace {
     return resposta;
   }
 
-  cadastrarCupom(entrada) {
-    return this.#criar(
-      'cupom',
-      this.#cupons,
-      entrada,
-      cupomSchema,
-      (dados) => new CupomDesconto(dados),
-      (id, cupom) => ({ id, ...cupom.toJSON() }),
-      ({ codigo }) => [...this.#cupons.values()].some(({ modelo }) => modelo.codigo === codigo)
-        ? 'Já existe um cupom cadastrado com esse código.'
-        : null
-    );
+  // ---------- Cupons (tabela `cupons` no banco) ----------
+
+  #saidaCupom({ id, modelo }) {
+    return { id, ...modelo.toJSON() };
   }
 
-  listarCupons(busca) { return this.#listar(this.#cupons, busca, ['codigo', 'tipo']); }
-  buscarCupom(id) { return this.#obter(this.#cupons, id, 'Cupom'); }
-  excluirCupom(id) { return this.#excluir(this.#cupons, id, 'Cupom'); }
+  #codigoEmUso(codigo, ignorarId) {
+    const existente = this.#cupomModel.buscarPorCodigo(codigo);
+    return Boolean(existente) && existente.id !== ignorarId;
+  }
+
+  cadastrarCupom(entrada) {
+    const criado = CupomDesconto.criar(entrada);
+    if (!criado.ok) return criado;
+    if (this.#codigoEmUso(criado.dados.codigo)) return erro('Já existe um cupom cadastrado com esse código.');
+
+    const id = this.#cupomModel.criar(criado.dados);
+    return { ok: true, dados: this.#saidaCupom(this.#cupomModel.buscarPorId(id)) };
+  }
+
+  listarCupons(busca) {
+    const todos = this.#cupomModel.listar().map((registro) => this.#saidaCupom(registro));
+    const texto = String(busca ?? '').trim().toLocaleLowerCase('pt-BR');
+    if (!texto) return { ok: true, dados: todos };
+    return {
+      ok: true,
+      dados: todos.filter((cupom) =>
+        ['codigo', 'tipo'].some((campo) => String(cupom[campo]).toLocaleLowerCase('pt-BR').includes(texto))
+      ),
+    };
+  }
+
+  buscarCupom(id) {
+    const registro = this.#cupomModel.buscarPorId(Number(id));
+    return registro ? { ok: true, dados: this.#saidaCupom(registro) } : erro('Cupom não encontrado.');
+  }
+
+  excluirCupom(id) {
+    const chave = Number(id);
+    if (!this.#cupomModel.buscarPorId(chave)) return erro('Cupom não encontrado.');
+    // Regra do relacionamento (ON DELETE RESTRICT): cupom usado guarda o histórico.
+    if (this.#cupomModel.estaEmUso(chave)) {
+      return erro('Este cupom já foi usado em pedidos e não pode ser excluído.');
+    }
+    this.#cupomModel.excluir(chave);
+    return { ok: true, dados: { id: chave, removido: true } };
+  }
 
   atualizarCupom(id, entrada) {
-    const atual = this.#cupons.get(Number(id));
+    const chave = Number(id);
+    const atual = this.#cupomModel.buscarPorId(chave);
     if (!atual) return erro('Cupom não encontrado.');
-    return this.#atualizar(
-      this.#cupons,
-      id,
-      'Cupom',
-      entrada,
-      cupomSchema,
-      atual.modelo.toJSON(),
-      (dados) => new CupomDesconto(dados),
-      (chave, cupom) => ({ id: chave, ...cupom.toJSON() }),
-      ({ codigo }, chave) => [...this.#cupons.values()].some(
-        ({ id: outroId, modelo }) => outroId !== chave && modelo.codigo === codigo
-      ) ? 'Já existe um cupom cadastrado com esse código.' : null
-    );
-  }
-
-  criarPedido(entrada) {
     if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) {
-      return erro('O corpo do pedido precisa ser um objeto.');
-    }
-    const cliente = this.#clientes.get(Number(entrada.clienteId));
-    if (!cliente) return erro('O cliente informado não foi encontrado.');
-    if (!Array.isArray(entrada.itens) || entrada.itens.length === 0) {
-      return erro('O pedido precisa ter pelo menos um item.');
-    }
-    if (entrada.cupons !== undefined && !Array.isArray(entrada.cupons)) {
-      return erro('cupons precisa ser um array de códigos.');
+      return erro('O corpo da atualização precisa ser um objeto.');
     }
 
-    const id = this.#proximoId.pedido;
-    const pedido = new Pedido({
-      id,
-      clienteId: cliente.id,
-      regiao: cliente.modelo.regiao,
-      estoque: this.#estoque,
-    });
-    const erros = [];
-    for (const item of entrada.itens) {
-      const produtoId = Number(item?.produtoId);
-      const quantidade = item?.quantidade;
-      const produto = this.#produtos.get(produtoId);
-      if (!produto) {
-        erros.push(`Produto ${item?.produtoId ?? ''} não encontrado.`);
-        continue;
-      }
-      const adicao = pedido.adicionarItem({
-        produtoId,
-        quantidade,
-        nome: produto.modelo.nome,
-        categoria: produto.modelo.categoria,
-        vendedorId: produto.modelo.vendedorId,
-        precoUnitario: produto.modelo.preco,
-      });
-      if (!adicao.ok) erros.push(...adicao.erros);
+    const { id: idIgnorado, ...alteracoes } = entrada;
+    const validacao = validar(cupomSchema, { ...atual.modelo.toJSON(), ...alteracoes });
+    if (!validacao.ok) return validacao;
+    if (this.#codigoEmUso(validacao.dados.codigo, chave)) {
+      return erro('Já existe um cupom cadastrado com esse código.');
     }
-    if (erros.length) return { ok: false, erros };
 
-    for (const codigo of entrada.cupons ?? []) {
-      if (typeof codigo !== 'string') {
-        erros.push('Cada cupom precisa ser informado pelo código em texto.');
-        continue;
-      }
-      const cupom = [...this.#cupons.values()].find(({ modelo }) => modelo.codigo === codigo.trim().toUpperCase());
-      if (!cupom) {
-        erros.push(`Cupom ${codigo} não encontrado.`);
-        continue;
-      }
-      const aplicacao = pedido.aplicarCupom(cupom.modelo);
-      if (!aplicacao.ok) erros.push(...aplicacao.erros);
-    }
-    if (erros.length) return { ok: false, erros };
-
-    const confirmacao = pedido.confirmar();
-    if (!confirmacao.ok) return confirmacao;
-    this.#proximoId.pedido++;
-    this.#pedidos.set(id, pedido);
-    return confirmacao;
+    this.#cupomModel.atualizar(chave, new CupomDesconto(validacao.dados));
+    return { ok: true, dados: this.#saidaCupom(this.#cupomModel.buscarPorId(chave)) };
   }
 
-  criarPedidoRascunho(clienteId) {
-    const cliente = this.#clientes.get(Number(clienteId));
-    if (!cliente) return erro('O cliente informado não foi encontrado.');
+  // ---------- Pedidos (delegados ao PedidosService) ----------
+  // `opcoes.donoId` liga a checagem de propriedade (usada pela API HTTP).
+  // O menu do terminal não envia donoId, pois é operado pela equipe interna.
 
-    const id = this.#proximoId.pedido++;
-    const pedido = new Pedido({
-      id,
-      clienteId: cliente.id,
-      regiao: cliente.modelo.regiao,
-      estoque: this.#estoque,
-    });
-    this.#pedidos.set(id, pedido);
-    return { ok: true, dados: { id, status: pedido.status, clienteId: cliente.id } };
+  /**
+   * Cria um pedido. Por compatibilidade com o menu e os testes antigos,
+   * aqui o padrão é criar JÁ CONFIRMADO; envie `confirmar: false` para
+   * deixar o pedido aberto (é o padrão da rota POST /api/pedidos).
+   */
+  criarPedido(entrada, opcoes = {}) {
+    const corpo = entrada && typeof entrada === 'object' && !Array.isArray(entrada)
+      ? { confirmar: true, ...entrada }
+      : entrada;
+    return this.#pedidosService.criar(corpo, opcoes);
   }
 
-  adicionarItemPedido(pedidoId, produtoId, quantidade) {
-    const pedido = this.#pedidos.get(Number(pedidoId));
-    if (!pedido) return erro('Pedido não encontrado.');
-    const produto = this.#produtos.get(Number(produtoId));
-    if (!produto) return erro('Produto não encontrado.');
-
-    const resposta = pedido.adicionarItem({
-      produtoId: Number(produtoId),
-      quantidade: Number(quantidade),
-      nome: produto.modelo.nome,
-      categoria: produto.modelo.categoria,
-      vendedorId: produto.modelo.vendedorId,
-      precoUnitario: produto.modelo.preco,
-    });
-    return resposta.ok ? pedido.resumo() : resposta;
+  criarPedidoRascunho(clienteId, opcoes = {}) {
+    return this.#pedidosService.abrir(clienteId, opcoes);
   }
 
-  aplicarCupomPedido(pedidoId, codigo) {
-    const pedido = this.#pedidos.get(Number(pedidoId));
-    if (!pedido) return erro('Pedido não encontrado.');
-    if (typeof codigo !== 'string' || !codigo.trim()) return erro('Informe o código do cupom.');
-
-    const registro = [...this.#cupons.values()]
-      .find(({ modelo }) => modelo.codigo === codigo.trim().toUpperCase());
-    if (!registro) return erro(`Cupom ${codigo} não encontrado.`);
-    const resposta = pedido.aplicarCupom(registro.modelo);
-    return resposta.ok ? pedido.resumo() : resposta;
+  adicionarItemPedido(pedidoId, produtoId, quantidade, opcoes = {}) {
+    return this.#pedidosService.adicionarItem(pedidoId, { produtoId, quantidade }, opcoes);
   }
 
-  resumoPedido(pedidoId) {
-    const pedido = this.#pedidos.get(Number(pedidoId));
-    return pedido ? pedido.resumo() : erro('Pedido não encontrado.');
+  aplicarCupomPedido(pedidoId, codigo, opcoes = {}) {
+    return this.#pedidosService.aplicarCupom(pedidoId, codigo, opcoes);
   }
 
-  confirmarPedido(pedidoId) {
-    const pedido = this.#pedidos.get(Number(pedidoId));
-    if (!pedido) return erro('Pedido não encontrado.');
-    return pedido.confirmar();
+  resumoPedido(pedidoId, opcoes = {}) {
+    return this.#pedidosService.consultar(pedidoId, opcoes);
   }
 
-  cancelarPedido(pedidoId) {
-    const pedido = this.#pedidos.get(Number(pedidoId));
-    if (!pedido) return erro('Pedido não encontrado.');
-    return pedido.cancelar();
+  confirmarPedido(pedidoId, opcoes = {}) {
+    return this.#pedidosService.confirmar(pedidoId, opcoes);
   }
 
-  listarPedidos() {
-    return { ok: true, dados: [...this.#pedidos.values()].map((pedido) => pedido.resumo().dados) };
+  cancelarPedido(pedidoId, opcoes = {}) {
+    return this.#pedidosService.cancelar(pedidoId, opcoes);
+  }
+
+  // filtros opcionais: { clienteId, status }
+  listarPedidos(filtros = {}) {
+    return this.#pedidosService.listar(filtros);
+  }
+
+  // Fecha a conexão com o banco (útil em testes com arquivo e no desligamento do servidor).
+  fechar() {
+    if (this.#banco.isOpen) this.#banco.close();
   }
 }
