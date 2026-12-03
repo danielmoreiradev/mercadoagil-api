@@ -119,6 +119,35 @@ Comissão total do marketplace: R$ 21,60
 ### Relatórios
 
 Consideram **somente pedidos confirmados**: faturamento total, quantidade de pedidos, ticket médio, total de descontos, tributos e comissões, faturamento por categoria (valor dos itens antes dos descontos), repasse por vendedor (bruto, comissão e valor a repassar) e top 3 produtos mais vendidos.
+## Modelagem do Banco de Dados e Normalização (3FN)
+
+![Diagrama Entidade-Relacionamento - MercadoÁgil](docs/img/der-mercadoagil.png)
+
+### Entidades, Chaves e Cardinalidades
+
+O banco de dados relacional do **MercadoÁgil 2.0** é composto por **9 tabelas** normalizadas:
+
+* **Relações 1:1 (Um-para-Um):**
+  * `usuarios` (1) — (1) `clientes`: Cada conta de acesso pode possuir um perfil de cliente (`clientes.usuario_id` FK).
+  * `usuarios` (1) — (1) `vendedores`: Cada conta de acesso pode possuir um perfil de vendedor (`vendedores.usuario_id` FK).
+* **Relações 1:N (Um-para-Muitos):**
+  * `regioes` (1) — (N) `clientes`: Uma região atende vários clientes (`clientes.regiao_entrega_id` FK), centralizando a taxa de frete base.
+  * `clientes` (1) — (N) `pedidos`: Um cliente pode realizar vários pedidos (`pedidos.cliente_id` FK).
+  * `pedidos` (1) — (N) `itens_pedido`: Um pedido contém vários itens (`itens_pedido.pedido_id` FK).
+  * `produtos` (1) — (N) `itens_pedido`: Um produto pode integrar vários itens de pedidos (`itens_pedido.produto_id` FK).
+  * `vendedores` (1) — (N) `produtos`: Um vendedor cadastra vários produtos (`produtos.vendedor_id` FK).
+  * `categorias` (1) — (N) `produtos`: Uma categoria classifica vários produtos (`produtos.categoria_id` FK).
+* **Relação N:N (Muitos-para-Muitos):**
+  * `pedidos` (N) — (N) `cupons`: Resolvida pela tabela intermediária **`pedidos_cupons`** (`pedido_id` PK/FK, `cupom_id` PK/FK), registrando o `valor_desconto_aplicado` em cada aplicação.
+
+### Justificativa da Terceira Forma Normal (3FN)
+
+1. **1FN:** Todos os atributos são atômicos e grupos repetitivos foram isolados nas tabelas `itens_pedido` e `pedidos_cupons`.
+2. **2FN:** Todos os atributos não-chave dependem integralmente da chave primária completa de suas respectivas tabelas (inclusive na tabela associativa `pedidos_cupons`).
+3. **3FN:** Eliminaram-se dependências transitivas separando entidades independentes:
+   * **`categorias` separada:** Evita a repetição de `aliquota_imposto` e `percentual_comissao` em cada produto.
+   * **`regioes` separada:** Evita a duplicação de `frete_base` nos registros de clientes.
+   * **Preço histórico em `itens_pedido`:** O atributo `preco_unitario` registra o valor praticado no momento da compra, impedindo que futuras alterações em `produtos.preco_atual` alterem pedidos já fechados.
 
 ## Estrutura de pastas
 
