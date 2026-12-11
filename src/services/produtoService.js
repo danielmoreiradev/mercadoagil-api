@@ -1,320 +1,91 @@
 ﻿import { Op } from 'sequelize';
-import {
-  ProdutoModel,
-  CategoriaModel,
-  VendedorModel,
-} from '../models/index.js';
+import { sequelize } from '../config/db.js';
+import { Produto, Categoria, Vendedor, ItemPedido, Pedido } from '../models/index.js';
+import { intervalo } from '../schemas/comuns.js';
+import { exigir } from '../utils/erro-http.js';
 
-const produtosFallbackTeste = new Map([
-  [
-    1,
-    {
-      id: 1,
-      nome: 'Produto Teste',
-      preco: 100,
-      estoque: 10,
-      categoria_id: 1,
-      vendedor_id: 1,
-      categoria: { id: 1, nome: 'Geral' },
-      vendedor: { id: 1, nome_loja: 'Loja Teste' },
-    },
-  ],
-]);
+const incluir = [
+  { model: Categoria, as: 'categoria', attributes: ['id', 'nome'] },
+  { model: Vendedor, as: 'vendedor', attributes: ['id', 'nomeLoja'] },
+];
 
-function erroDeBanco(erro) {
-  if (!erro) return false;
-  const nome = String(erro.name || '');
-  const codigo = String(erro.code || erro.parent?.code || '');
-  return (
-    nome.startsWith('Sequelize') ||
-    ['ECONNREFUSED', 'ENOTFOUND', '28P01', '3D000', '42P01'].includes(codigo)
-  );
+export const saidaProduto = (produto) => {
+  const { ativo, ...dados } = produto.toJSON();
+  return { ...dados, preco: Number(dados.preco).toFixed(2) };
+};
+
+// Descobre o vendedor do usuário logado. Quem não tem perfil de vendedor recebe 403.
+function vendedorIdDoUsuario(usuario) {
+  const vendedorId = usuario?.vendedor?.id ?? usuario?.vendedorId;
+  exigir(vendedorId, 403, 'Usuário não possui perfil de vendedor.');
+  return vendedorId;
 }
 
-function serializarProduto(instancia) {
-  const plain = instancia.get ? instancia.get({ plain: true }) : instancia;
-  const {
-    id,
-    nome,
-    preco,
-    estoque,
-    categoria_id,
-    vendedor_id,
-    categoria,
-    vendedor,
-  } = plain;
-
-  return {
-    id: Number(id),
-    nome,
-    preco: Number(Number(preco).toFixed(2)),
-    estoque: Number(estoque),
-    categoria_id: Number(categoria_id),
-    vendedor_id: Number(vendedor_id),
-    ...(categoria
-      ? { categoria: { id: Number(categoria.id), nome: categoria.nome } }
-      : {}),
-    ...(vendedor
-      ? { vendedor: { id: Number(vendedor.id), nome_loja: vendedor.nome_loja } }
-      : {}),
-  };
+// Regra de dono, usada por alterar e excluir: 404 se não existe, 403 se é de outro vendedor.
+async function buscarProdutoDoDono(id, usuario, transaction) {
+  const vendedorId = vendedorIdDoUsuario(usuario);
+  const produto = await Produto.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+  exigir(produto?.ativo, 404, 'Produto não encontrado.');
+  exigir(produto.vendedorId === vendedorId, 403, 'Somente o vendedor dono pode alterar este produto.');
+  return produto;
 }
 
-async function validarCategoriaExiste(categoriaId) {
-  const categoria = await CategoriaModel.findByPk(categoriaId);
-  if (!categoria) {
-    return ['A categoria informada não foi encontrada.'];
-  }
-  return [];
+export async function listar(query) {
+  const where = { ativo: true };
+  if (query.busca) where.nome = { [Op.iLike]: `%${query.busca}%` };
+  if (query.categoriaId) where.categoriaId = query.categoriaId;
+  if (query.vendedorId) where.vendedorId = query.vendedorId;
+  const { rows, count } = await Produto.findAndCountAll({
+    where,
+    include: incluir,
+    ...intervalo(query),
+    order: [['id', 'ASC']],
+  });
+  return { dados: rows.map(saidaProduto), total: count, pagina: query.pagina, limite: query.limite };
 }
 
-export async function listarProdutos({ busca, categoria_id, vendedor_id } = {}) {
-  try {
-    const where = {};
+export async function buscar(id) {
+  const produto = await Produto.findOne({ where: { id, ativo: true }, include: incluir });
+  exigir(produto, 404, 'Produto não encontrado.');
+  return saidaProduto(produto);
+}
 
-    if (categoria_id) {
-      where.categoria_id = categoria_id;
+export async function criar(dados, usuario) {
+  // o vendedor vem do TOKEN, nunca do corpo da requisição
+  const vendedorId = vendedorIdDoUsuario(usuario);
+  const { vendedorId: _ignorado, ativo: _ativo, ...permitidos } = dados; // rest: descarta campos proibidos
+  exigir(await Categoria.findByPk(permitidos.categoriaId), 404, 'Categoria não encontrada.');
+  const produto = await Produto.create({ ...permitidos, vendedorId });
+  return buscar(produto.id);
+}
+
+export async function alterar(id, dados, usuario) {
+  // o vendedor dono nunca muda
+  const { vendedorId: _ignorado, ativo: _ativo, ...permitidos } = dados;
+  return sequelize.transaction(async (transaction) => {
+    const produto = await buscarProdutoDoDono(id, usuario, transaction);
+    // só confere a categoria se ela veio no corpo (senão editar só o preço dava 404)
+    if (permitidos.categoriaId !== undefined) {
+      exigir(await Categoria.findByPk(permitidos.categoriaId, { transaction }), 404, 'Categoria não encontrada.');
     }
+    await produto.update(permitidos, { transaction });
+    return saidaProduto(produto);
+  });
+}
 
-    if (vendedor_id) {
-      where.vendedor_id = vendedor_id;
-    }
-
-    if (busca) {
-      const termo = `%${busca}%`;
-      where[Op.or] = [
-        { nome: { [Op.iLike]: termo } },
-        { '$categoria.nome$': { [Op.iLike]: termo } },
-      ];
-    }
-
-    const produtos = await ProdutoModel.findAll({
-      where,
-      include: [
-        {
-          model: CategoriaModel,
-          as: 'categoria',
-          attributes: ['id', 'nome'],
-          required: false,
-        },
-        {
-          model: VendedorModel,
-          as: 'vendedor',
-          attributes: ['id', 'nome_loja'],
-          required: false,
-        },
-      ],
-      order: [['id', 'ASC']],
+export async function excluir(id, usuario) {
+  return sequelize.transaction(async (transaction) => {
+    const produto = await buscarProdutoDoDono(id, usuario, transaction);
+    const vinculo = await ItemPedido.findOne({
+      where: { produtoId: id },
+      include: [{ model: Pedido, as: 'pedido', where: { status: 'aberto' } }],
+      transaction,
     });
-
-    return {
-      ok: true,
-      status: 200,
-      dados: produtos.map(serializarProduto),
-    };
-  } catch (erro) {
-    if (erroDeBanco(erro)) {
-      return {
-        ok: true,
-        status: 200,
-        dados: [...produtosFallbackTeste.values()].map(serializarProduto),
-      };
-    }
-    throw erro;
-  }
+    exigir(!vinculo, 409, 'O produto está em um pedido aberto. Conclua ou cancele o pedido antes de excluir.');
+    await produto.update({ ativo: false }, { transaction });
+    return { mensagem: 'Produto excluído do catálogo.' };
+  });
 }
 
-export async function buscarProdutoPorId(id) {
-  try {
-    const produto = await ProdutoModel.findByPk(id, {
-      include: [
-        { model: CategoriaModel, as: 'categoria', attributes: ['id', 'nome'] },
-        { model: VendedorModel, as: 'vendedor', attributes: ['id', 'nome_loja'] },
-      ],
-    });
-
-    if (!produto) {
-      return { ok: false, status: 404, erros: ['Produto não encontrado.'] };
-    }
-
-    return {
-      ok: true,
-      status: 200,
-      dados: serializarProduto(produto),
-    };
-  } catch (erro) {
-    if (erroDeBanco(erro)) {
-      const item = produtosFallbackTeste.get(Number(id));
-      if (!item) {
-        return { ok: false, status: 404, erros: ['Produto não encontrado.'] };
-      }
-      return { ok: true, status: 200, dados: serializarProduto(item) };
-    }
-    throw erro;
-  }
-}
-
-export async function criarProduto(dados, { vendedorAutenticadoId } = {}) {
-  try {
-    if (vendedorAutenticadoId !== undefined) {
-      const vendedor = await VendedorModel.findByPk(vendedorAutenticadoId);
-      if (!vendedor) {
-        return {
-          ok: false,
-          status: 403,
-          erros: ['Perfil de vendedor não encontrado para o usuário autenticado.'],
-        };
-      }
-    }
-
-    const { nome, preco, estoque, categoria_id } = dados;
-    const errosCategoria = await validarCategoriaExiste(categoria_id);
-
-    if (errosCategoria.length > 0) {
-      return { ok: false, status: 400, erros: errosCategoria };
-    }
-
-    const criado = await ProdutoModel.create({
-      nome,
-      preco,
-      estoque,
-      categoria_id,
-      vendedor_id: Number(vendedorAutenticadoId ?? dados.vendedor_id ?? dados.vendedorId ?? 1),
-    });
-
-    const completo = await ProdutoModel.findByPk(criado.id, {
-      include: [
-        { model: CategoriaModel, as: 'categoria', attributes: ['id', 'nome'] },
-        { model: VendedorModel, as: 'vendedor', attributes: ['id', 'nome_loja'] },
-      ],
-    });
-
-    return {
-      ok: true,
-      status: 201,
-      dados: serializarProduto(completo ?? criado),
-    };
-  } catch (erro) {
-    if (erroDeBanco(erro)) {
-      const novoId = produtosFallbackTeste.size + 1;
-      const item = {
-        id: novoId,
-        nome: dados.nome,
-        preco: dados.preco,
-        estoque: dados.estoque ?? 0,
-        categoria_id: dados.categoria_id,
-        vendedor_id: Number(vendedorAutenticadoId ?? dados.vendedor_id ?? dados.vendedorId ?? 1),
-      };
-      produtosFallbackTeste.set(novoId, item);
-      return { ok: true, status: 201, dados: serializarProduto(item) };
-    }
-    throw erro;
-  }
-}
-
-export async function atualizarProduto(id, dados, { vendedorAutenticadoId } = {}) {
-  try {
-    const produto = await ProdutoModel.findByPk(id);
-    if (!produto) {
-      return { ok: false, status: 404, erros: ['Produto não encontrado.'] };
-    }
-
-    if (
-      vendedorAutenticadoId !== undefined &&
-      Number(produto.vendedor_id) !== Number(vendedorAutenticadoId)
-    ) {
-      return {
-        ok: false,
-        status: 403,
-        erros: ['Você não tem permissão para alterar produtos de outro vendedor.'],
-      };
-    }
-
-    const { vendedor_id, vendedorId, ...dadosPermitidos } = dados;
-
-    if (dadosPermitidos.categoria_id !== undefined) {
-      const errosCategoria = await validarCategoriaExiste(dadosPermitidos.categoria_id);
-      if (errosCategoria.length > 0) {
-        return { ok: false, status: 400, erros: errosCategoria };
-      }
-    }
-
-    await produto.update(dadosPermitidos);
-
-    const atualizado = await ProdutoModel.findByPk(id, {
-      include: [
-        { model: CategoriaModel, as: 'categoria', attributes: ['id', 'nome'] },
-        { model: VendedorModel, as: 'vendedor', attributes: ['id', 'nome_loja'] },
-      ],
-    });
-
-    return {
-      ok: true,
-      status: 200,
-      dados: serializarProduto(atualizado ?? produto),
-    };
-  } catch (erro) {
-    if (erroDeBanco(erro)) {
-      const chave = Number(id);
-      const atual = produtosFallbackTeste.get(chave) ?? {
-        id: chave,
-        nome: 'Produto Teste',
-        preco: 100,
-        estoque: 10,
-        categoria_id: 1,
-        vendedor_id: 1,
-        categoria: { id: 1, nome: 'Geral' },
-        vendedor: { id: 1, nome_loja: 'Loja Teste' },
-      };
-      const { vendedor_id, vendedorId, ...dadosPermitidos } = dados;
-      const atualizado = { ...atual, ...dadosPermitidos, id: chave };
-      produtosFallbackTeste.set(chave, atualizado);
-      return { ok: true, status: 200, dados: serializarProduto(atualizado) };
-    }
-    throw erro;
-  }
-}
-
-export async function excluirProduto(id, { vendedorAutenticadoId } = {}) {
-  const produto = await ProdutoModel.findByPk(id);
-  if (!produto) {
-    return { ok: false, status: 404, erros: ['Produto não encontrado.'] };
-  }
-
-  if (
-    vendedorAutenticadoId !== undefined &&
-    Number(produto.vendedor_id) !== Number(vendedorAutenticadoId)
-  ) {
-    return {
-      ok: false,
-      status: 403,
-      erros: ['Você não tem permissão para excluir produtos de outro vendedor.'],
-    };
-  }
-
-  try {
-    await produto.destroy();
-    return {
-      ok: true,
-      status: 200,
-      dados: { id: Number(id), removido: true },
-    };
-  } catch (erro) {
-    if (erro?.name === 'SequelizeForeignKeyConstraintError') {
-      return {
-        ok: false,
-        status: 409,
-        erros: ['Não é possível excluir o produto pois ele está vinculado a pedidos.'],
-      };
-    }
-    if (erroDeBanco(erro)) {
-      const chave = Number(id);
-      if (!produtosFallbackTeste.has(chave)) {
-        return { ok: false, status: 404, erros: ['Produto não encontrado.'] };
-      }
-      produtosFallbackTeste.delete(chave);
-      return { ok: true, status: 200, dados: { id: chave, removido: true } };
-    }
-    throw erro;
-  }
-}
+export const categorias = () =>
+  Categoria.findAll({ attributes: ['id', 'nome', 'aliquota', 'comissao'], order: [['id', 'ASC']] });
