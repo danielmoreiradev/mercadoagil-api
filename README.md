@@ -46,8 +46,8 @@ npm test
 
 ## Banco de dados local — MercadoÁgil 2.0
 
-Copie o arquivo `.env.example` para `.env` e configure
-DATABASE_URL e SEED_PASSWORD.
+Copie o arquivo `.env.example` para `.env` e configure `DATABASE_URL`, `SEED_PASSWORD` e `JWT_SECRET`.
+Use um segredo de JWT com no mínimo 32 bytes.
 
 Instale as dependências:
 
@@ -66,7 +66,11 @@ Em outro terminal, execute:
 ```bash
 npm run db:migrate
 npm run db:seed
+npm start
 ```
+
+Abra http://127.0.0.1:3000/docs para registrar e autenticar clientes e vendedores.
+O usuário admin é criado pelo seeder.
 
 Execute os seeders apenas uma vez em um banco vazio.
 Utilize uma senha exclusiva para os dados de demonstração.
@@ -101,6 +105,8 @@ npm test
 3. No máximo 2 cupons por pedido, e o mesmo cupom não entra duas vezes.
 4. Cupom não cumulativo só pode ser usado sozinho.
 5. O desconto total nunca passa de 30% do subtotal, e o total nunca fica negativo.
+
+Cadastro e exclusão de cupons são exclusivos do admin (`/api/cupons`). Um cupom já usado em pedido não pode ser excluído (`409`), para preservar o histórico de descontos.
 
 ### Ordem de aplicação dos descontos
 
@@ -236,7 +242,7 @@ O MercadoÁgil 2.0 é uma evolução do projeto desenvolvido no Módulo 1 do Pro
 | **viicmartns** | Modelagem do catálogo, migrations e seeders de categorias, vendedores e produtos, CRUD de produtos e validações com Zod. |
 | **Sky Moura** | Implementação de rotas, controllers e consultas SQL dos relatórios, além da documentação sobre alternativas de banco de dados. |
 | **Alexsandro Souza Menezes** | Modelagem de pedidos, aplicação de cupons, confirmação, cancelamento e implementação das regras de negócio. |
-| **Allen Lee** | Implementação das rotas administrativas de cupons. |
+| **Allen Lee** | Gerenciamento de cupons pela API (`POST`, `GET` e `DELETE` em `/api/cupons`, só para admin) com Sequelize, testes de aceite e documentação Swagger das rotas de cupom. |
 | **Maria Vitória Espínola Carneiro** | Organização dos créditos e responsabilidades, atualização das instruções do README e revisão da documentação da API e do Swagger. |
 
 ## Prints do Terminal

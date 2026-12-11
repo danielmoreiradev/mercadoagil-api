@@ -159,8 +159,8 @@ npx sequelize-cli db:migrate:undo --options-path .sequelizerc.cjs   # desfaz a �
 
 > No Node.js 26, o `sequelize-cli` só lê a configuração se o arquivo se chamar `.sequelizerc.cjs`. Essa correção está na #35. Sem ela, use um `--options-path` apontando para uma cópia `.cjs` do `.sequelizerc`.
 
-## 7. Próximos passos (fora desta issue)
+## 7. Rotas
 
-- **#15 / #20:** ligar as rotas `POST /pedidos`, `/cupons`, `/confirmar` e `/cancelar` a este repositório. A lógica de rotas, Zod e status já está pronta no PR #28 e precisa ser portada para o Express e para o JWT (#18).
-- **#1:** com o estoque em `produtos.estoque`, a consulta e a baixa passam a usar a mesma fonte, o que resolve a issue quando as rotas forem ligadas.
-- Seeder de pedidos não foi criado: a rubrica (#11) não pede pedidos no seed.
+As rotas que usam este repositório (#15, #20 e #1) estão em [`API.md`](./API.md).
+
+Seeder de pedidos não foi criado: a rubrica (#11) não pede pedidos no seed.

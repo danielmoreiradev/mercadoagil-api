@@ -2,7 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 
-import { criarServidor } from '../index.js';
+import express from 'express';
+import { createServer } from 'node:http';
+import { Marketplace } from '../services/Marketplace.js';
+import { criarRotasLegado } from '../routes/legado.js';
+import { registrarLog } from '../middlewares/log.js';
+import { rotaNaoEncontrada, tratarErros } from '../middlewares/erros.js';
+
+function criarServidor(marketplace = new Marketplace({ carregarDadosIniciais: true })) {
+  const app = express();
+  app.use(registrarLog);
+  app.use(express.json({ limit: '1mb' }));
+  app.get('/', (req, res) => res.json({ nome: 'MercadoÁgil 2.0' }));
+  app.use('/api', criarRotasLegado(marketplace));
+  app.use(rotaNaoEncontrada, tratarErros);
+  return createServer(app);
+}
 
 test('Middlewares da API', async (t) => {
   const servidor = criarServidor();
@@ -19,7 +34,6 @@ test('Middlewares da API', async (t) => {
     const dados = await resposta.json();
 
     assert.equal(resposta.status, 400);
-    assert.equal(dados.ok, false);
     assert.ok(dados.erros.length > 0);
   });
 
@@ -90,7 +104,6 @@ test('Middlewares da API', async (t) => {
     const dados = await resposta.json();
 
     assert.equal(resposta.status, 415);
-    assert.equal(dados.ok, false);
     assert.ok(dados.erros.length > 0);
   });
 
@@ -117,7 +130,6 @@ test('Middlewares da API', async (t) => {
 
     assert.equal(resposta.status, 500);
     assert.deepEqual(dados, {
-      ok: false,
       erros: ['Erro interno do servidor.'],
     });
 
@@ -146,23 +158,8 @@ test('Middlewares da API', async (t) => {
       rota: '/api/produtos/1',
       corpo: { vendedorId: idInvalido },
     },
-    {
-      nome: 'Rejeita clienteId inválido no pedido',
-      metodo: 'POST',
-      rota: '/api/pedidos',
-      corpo: { clienteId: idInvalido },
-    },
-    {
-      nome: 'Rejeita produtoId inválido no item do pedido',
-      metodo: 'POST',
-      rota: '/api/pedidos',
-      corpo: {
-        clienteId: 1,
-        itens: [
-          { produtoId: idInvalido, quantidade: 1 },
-        ],
-      },
-    },
+    // Os casos de pedido foram para src/tests/pedidos-api.test.js: as rotas de
+    // pedidos agora exigem JWT (401 sem token) e o clienteId vem do token (#15).
   ];
 
   for (const caso of casosInvalidos) {
@@ -176,7 +173,6 @@ test('Middlewares da API', async (t) => {
       const dados = await resposta.json();
 
       assert.equal(resposta.status, 400);
-      assert.equal(dados.ok, false);
       assert.ok(dados.erros.length > 0);
     });
   }
@@ -214,7 +210,6 @@ test('Middlewares da API', async (t) => {
     const dados = await resposta.json();
 
     assert.equal(resposta.status, 413);
-    assert.equal(dados.ok, false);
     assert.ok(dados.erros.length > 0);
   });
 
@@ -229,7 +224,6 @@ test('Middlewares da API', async (t) => {
       const dados = await resposta.json();
 
       assert.equal(resposta.status, 400);
-      assert.equal(dados.ok, false);
       assert.ok(dados.erros.length > 0);
     }
   });

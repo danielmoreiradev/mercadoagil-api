@@ -40,16 +40,3 @@ export function criarControladorCadastro(marketplace, recurso) {
     },
   };
 }
-
-export function criarControladorPedidos(marketplace) {
-  return {
-    listar(req, res) {
-      return res.status(200).json(marketplace.listarPedidos());
-    },
-
-    criar(req, res) {
-      const resultado = marketplace.criarPedido(req.body ?? {});
-      return res.status(resultado.ok ? 201 : 400).json(resultado);
-    },
-  };
-}

@@ -12,6 +12,7 @@ import {
   vendedores,
 } from '../data/seed.js';
 import { clienteSchema } from '../schemas/clienteSchema.js';
+import { cpfSchema } from '../schemas/cpfSchema.js';
 import { cupomSchema } from '../schemas/cupomSchema.js';
 import { produtoSchema } from '../schemas/produtoSchema.js';
 import { vendedorSchema } from '../schemas/vendedorSchema.js';
@@ -183,13 +184,14 @@ export class Marketplace {
     }
 
     const texto = String(busca).trim();
+    const cpfBusca = cpfSchema.safeParse(texto).data;
     const textoNormalizado = texto.toLocaleLowerCase('pt-BR');
     const clientesEncontrados = [...this.#clientes.values()]
       .filter(({ modelo }) => {
         const correspondeAoTexto = ['nome', 'email', 'regiao'].some((campo) =>
           String(modelo[campo] ?? '').toLocaleLowerCase('pt-BR').includes(textoNormalizado)
         );
-        return correspondeAoTexto || modelo.cpf === texto;
+        return correspondeAoTexto || modelo.cpf === cpfBusca;
       })
       .map(({ id, modelo }) => {
         const { cpf, ...clienteSemCpf } = {

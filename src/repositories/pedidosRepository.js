@@ -57,6 +57,18 @@ const ORDEM_COMPLETA = [
   [{ model: PedidoCupomModel, as: 'vinculosCupons' }, 'cupom_id', 'ASC'],
 ];
 
+// Cupom do Sequelize -> objeto simples (usado aqui e pelo pedidosService).
+export const cupomParaObjeto = (cupom) => ({
+  id: Number(cupom.id),
+  codigo: cupom.codigo,
+  tipo: cupom.tipo,
+  valor: Number(cupom.valor),
+  validade: cupom.valido_ate,
+  valorMinimo: Number(cupom.valor_minimo_pedido),
+  cumulativo: cupom.cumulativo,
+  ativo: cupom.ativo,
+});
+
 // Linha do Sequelize -> objeto simples, no formato que a classe Pedido usa.
 // BIGINT e DECIMAL chegam como texto do driver pg: convertidos para número aqui.
 function paraObjeto(pedido) {
@@ -80,14 +92,7 @@ function paraObjeto(pedido) {
       precoUnitario: item.preco_unitario,
     })),
     cupons: pedido.vinculosCupons.map(({ cupom, valor_desconto_aplicado: valorDescontoAplicado }) => ({
-      id: Number(cupom.id),
-      codigo: cupom.codigo,
-      tipo: cupom.tipo,
-      valor: Number(cupom.valor),
-      validade: cupom.valido_ate,
-      valorMinimo: Number(cupom.valor_minimo_pedido),
-      cumulativo: cupom.cumulativo,
-      ativo: cupom.ativo,
+      ...cupomParaObjeto(cupom),
       valorDescontoAplicado,
     })),
   };

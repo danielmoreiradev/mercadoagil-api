@@ -120,19 +120,85 @@ Content-Type: application/json
   "valor": 12
 }
 
-### Criar e confirmar pedido; preço e vendedor são obtidos do cadastro do produto
+### ===== PEDIDOS (#15 e #20) =====
+### Exigem banco migrado e populado (npm run db:start, db:migrate e db:seed) e JWT.
+### A senha dos usuários do seed vem do .env (SEED_PASSWORD), nunca escrita aqui.
+### Rode em ordem num banco recém-populado. Detalhes: docs/pedidos/API.md
+@senhaSeed = {{$dotenv SEED_PASSWORD}}
+
+### 1) Login da cliente Ana (Nordeste)
+# @name loginAna
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "ana.souza@email.com", "senha": "{{senhaSeed}}" }
+
+###
+@tokenAna = {{loginAna.response.body.token}}
+
+### 2) Criar pedido aberto (o dono vem do token e o preço vem do cadastro)
+# @name pedidoExemplo
 POST {{baseUrl}}/pedidos
+Authorization: Bearer {{tokenAna}}
 Content-Type: application/json
 
 {
-  "clienteId": 1,
   "itens": [
-    { "produtoId": 1, "quantidade": 2 }
-  ],
-  "cupons": ["BEMVINDO10"]
+    { "produtoId": 1, "quantidade": 1 },
+    { "produtoId": 4, "quantidade": 1 }
+  ]
 }
 
-### Listar pedidos criados
+###
+@pedidoId = {{pedidoExemplo.response.body.dados.id}}
+
+### 3) Aplicar BEMVINDO10 (10%)
+POST {{baseUrl}}/pedidos/{{pedidoId}}/cupons
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "codigo": "BEMVINDO10" }
+
+### 4) Aplicar PDA15 (R$ 15): total previsto R$ 193,00
+POST {{baseUrl}}/pedidos/{{pedidoId}}/cupons
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "codigo": "PDA15" }
+
+### 5) Consultar o pedido
+GET {{baseUrl}}/pedidos/{{pedidoId}}
+Authorization: Bearer {{tokenAna}}
+
+### 6) Confirmar: baixa no estoque (Mouse 10 -> 9, Livro 10 -> 9) e grava os valores
+POST {{baseUrl}}/pedidos/{{pedidoId}}/confirmar
+Authorization: Bearer {{tokenAna}}
+
+### 7) Listar os pedidos confirmados da Ana
+GET {{baseUrl}}/pedidos?status=confirmado
+Authorization: Bearer {{tokenAna}}
+
+### 8) Falta de estoque: 50 livros -> 409 com a lista de faltas, nada sai do estoque
+# @name pedidoSemEstoque
+POST {{baseUrl}}/pedidos
+Authorization: Bearer {{tokenAna}}
+Content-Type: application/json
+
+{ "itens": [{ "produtoId": 1, "quantidade": 1 }, { "produtoId": 4, "quantidade": 50 }] }
+
+###
+POST {{baseUrl}}/pedidos/{{pedidoSemEstoque.response.body.dados.id}}/confirmar
+Authorization: Bearer {{tokenAna}}
+
+### 9) Cancelar o pedido confirmado: devolve o estoque (estoqueDevolvido: true)
+POST {{baseUrl}}/pedidos/{{pedidoId}}/cancelar
+Authorization: Bearer {{tokenAna}}
+
+### 10) Cancelar de novo: 409, sem devolver estoque duas vezes
+POST {{baseUrl}}/pedidos/{{pedidoId}}/cancelar
+Authorization: Bearer {{tokenAna}}
+
+### 11) Sem token: 401
 GET {{baseUrl}}/pedidos
 
 ### Excluir cliente

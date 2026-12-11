@@ -4,6 +4,16 @@
    export const TIPOS_CUPOM = ['percentual', 'fixo', 'frete'];
    export const STATUS_PEDIDO = ['aberto', 'confirmado', 'cancelado'];
 
+   // Para quais status cada status pode ir (#20):
+   //   aberto     -> confirmado (baixa no estoque) ou cancelado (nada a devolver)
+   //   confirmado -> cancelado  (devolve os itens ao estoque)
+   //   cancelado  -> estado final
+   export const TRANSICOES_STATUS = {
+     aberto: ['confirmado', 'cancelado'],
+     confirmado: ['cancelado'],
+     cancelado: [],
+   };
+
    // Frete: taxa da região + valor por unidade
    export const TAXA_FRETE_POR_REGIAO = {
      norte: 35,

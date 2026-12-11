@@ -1,7 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Marketplace } from '../services/Marketplace.js';
-import { criarServidor } from '../index.js';
+import { randomBytes } from 'node:crypto';
 
 const criarDadosBase = () => {
   const marketplace = new Marketplace();
@@ -121,37 +121,42 @@ describe('Marketplace', () => {
     assert.equal(cupomAtualizado.dados.codigo, cupom.dados.codigo);
   });
 
-  test('PUT atualiza os quatro recursos pela API HTTP', async () => {
-    const { marketplace, cliente, vendedor, produto } = criarDadosBase();
-    const servidor = criarServidor(marketplace);
-    await new Promise((resolve) => servidor.listen(0, '127.0.0.1', resolve));
+  test('Bloqueia atualizações públicas pela API HTTP', async () => {
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
 
-    try {
-      const baseUrl = `http://127.0.0.1:${servidor.address().port}/api`;
-      const atualizacoes = [
-        [`clientes/${cliente.dados.id}`, { nome: 'Cliente via HTTP' }],
-        [`vendedores/${vendedor.dados.id}`, { nomeLoja: 'Vendedor via HTTP' }],
-        [`produtos/${produto.dados.id}`, { preco: 115, estoque: 9 }],
-        ['cupons/1', { valor: 11 }],
-      ];
+  const { criarServidor } = await import('../index.js');
+  const { marketplace } = criarDadosBase();
+  const servidor = criarServidor(marketplace);
 
-      for (const [rota, corpo] of atualizacoes) {
-        const resposta = await fetch(`${baseUrl}/${rota}`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(corpo),
-        });
-        const resultado = await resposta.json();
-        assert.equal(resposta.status, 200, rota);
-        assert.equal(resultado.ok, true, rota);
-        assert.ok(resultado.dados, rota);
-      }
-    } finally {
-      await new Promise((resolve, reject) => {
-        servidor.close((falha) => falha ? reject(falha) : resolve());
+  await new Promise(resolve => servidor.listen(0, '127.0.0.1', resolve));
+
+  try {
+    const baseUrl = `http://127.0.0.1:${servidor.address().port}/api`;
+
+    const casos = [
+      ['clientes/1', { nome: 'Cliente atualizado' }, 404],
+      ['vendedores/1', { nomeLoja: 'Loja atualizada' }, 404],
+    ];
+
+    for (const [rota, corpo, statusEsperado] of casos) {
+      const resposta = await fetch(`${baseUrl}/${rota}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(corpo),
       });
+
+      const resultado = await resposta.json();
+
+      assert.equal(resposta.status, statusEsperado, rota);
+      assert.ok(Array.isArray(resultado.erros), rota);
+      assert.ok(resultado.erros.length > 0, rota);
     }
-  });
+  } finally {
+    await new Promise((resolve, reject) => {
+      servidor.close(falha => falha ? reject(falha) : resolve());
+    });
+  }
+});
 
   test('cria pedido com cupom e confirma', () => {
     const { marketplace, cliente, produto } = criarDadosBase();

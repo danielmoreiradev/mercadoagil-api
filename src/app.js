@@ -1,8 +1,11 @@
 
 import express from 'express';
 
-import { Marketplace } from './services/Marketplace.js';
-import { criarRotasLegado } from './routes/legado.js';
+import rotasAutenticacao from './routes/authRoutes.js';
+import { criarRotasPedidos } from './routes/pedidosRoutes.js';
+import { criarRotasProdutos } from './routes/produtoRoutes.js';
+import { criarRotasCupons } from './routes/cupons.js';
+import rotasRelatorios from './routes/relatoriosRoutes.js';
 import { registrarLog } from './middlewares/log.js';
 import { configurarSwagger } from './swagger/index.js';
 import {
@@ -10,9 +13,7 @@ import {
   tratarErros,
 } from './middlewares/erros.js';
 
-export function criarApp(
-  marketplace = new Marketplace({ carregarDadosIniciais: true })
-) {
+export function criarApp() {
   const app = express();
 
   app.disable('x-powered-by');
@@ -46,7 +47,11 @@ export function criarApp(
 
   configurarSwagger(app);
 
-  app.use('/api', criarRotasLegado(marketplace));
+  app.use('/api/auth', rotasAutenticacao);
+  app.use('/api/pedidos', criarRotasPedidos());
+  app.use('/api/produtos', criarRotasProdutos());
+  app.use('/api/cupons', criarRotasCupons());
+  app.use('/api/relatorios', rotasRelatorios);
 
   app.use(rotaNaoEncontrada);
   app.use(tratarErros);

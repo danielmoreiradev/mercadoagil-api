@@ -9,12 +9,12 @@ export function validar(schema, origem = 'body') {
       );
 
       return res.status(400).json({
-        ok: false,
         erros,
       });
     }
 
-    req[origem] = resultado.data;
+    const destino = origem === 'query' ? 'queryValidada' : origem;
+    req[destino] = resultado.data;
 
     return next();
   };

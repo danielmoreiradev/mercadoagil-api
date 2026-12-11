@@ -2,10 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
-import {
-  criarControladorCadastro,
-  criarControladorPedidos,
-} from '../controllers/legado.js';
+import { criarControladorCadastro } from '../controllers/legado.js';
 
 import { validar } from '../middlewares/validar.js';
 
@@ -39,14 +36,6 @@ const atualizacaoProdutoSchema = corpoSchema.extend({
   vendedorId: idCorpoSchema.optional(),
 });
 
-const pedidoSchema = corpoSchema.extend({
-  clienteId: idCorpoSchema,
-  itens: z.array(
-    z.object({
-      produtoId: idCorpoSchema,
-    }).passthrough()
-  ).min(1, 'O pedido precisa ter pelo menos um item.'),
-});
 
 const recursos = {
   clientes: {
@@ -70,13 +59,7 @@ const recursos = {
     atualizar: 'atualizarProduto',
     excluir: 'excluirProduto',
   },
-  cupons: {
-    listar: 'listarCupons',
-    criar: 'cadastrarCupom',
-    obter: 'buscarCupom',
-    atualizar: 'atualizarCupom',
-    excluir: 'excluirCupom',
-  },
+  // Cupons agora usam o banco e JWT em src/routes/cupons.js.
 };
 
 function metodoNaoPermitido(req, res) {
@@ -113,14 +96,7 @@ export function criarRotasLegado(marketplace) {
     rotas.use(`/${nome}`, router);
   }
 
-  const pedidos = Router();
-  const controladorPedidos = criarControladorPedidos(marketplace);
-
-  pedidos.get('/', controladorPedidos.listar);
-  pedidos.post('/', validar(pedidoSchema), controladorPedidos.criar);
-  pedidos.use(metodoNaoPermitido);
-
-  rotas.use('/pedidos', pedidos);
+  // Pedidos saíram daqui: agora usam banco e JWT em src/routes/pedidosRoutes.js (#15).
 
   return rotas;
 }
