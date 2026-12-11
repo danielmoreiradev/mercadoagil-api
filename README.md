@@ -10,74 +10,149 @@ Serviço de pedidos de um marketplace, feito em JavaScript puro com Node.js e ex
 
 O MercadoÁgil registrava pedidos numa planilha e tinha sempre os mesmos problemas: cupom aplicado errado, pedido confirmado sem estoque, frete calculado "no olho", repasse errado para o vendedor, ninguém sabia quanto faturou e o CPF do cliente aparecia em qualquer tela. Este serviço resolve cada um deles com regras testadas.
 
-## Como rodar
+## Como rodar o MercadoÁgil 2.0
 
-Versão recomendada: Node.js 22 (LTS).
+### Pré-requisitos
 
-```bash
-git clone [https://github.com/BrunaStefany/mercadoagil](https://github.com/BrunaStefany/mercadoagil)
-cd mercadoagil
-npm install
-npm start
+- Git.
+- Node.js e npm.
+- Terminal de comandos.
 
-```
+O procedimento de execução local foi validado com Node.js v24.20.0 e npm 11.19.0.
 
-Ao abrir, o sistema carrega os dados de exemplo (`src/data/seed.js`) e mostra o menu principal:
+Para o ambiente local com PGlite, não é necessário instalar Docker ou um servidor PostgreSQL separado.
 
-```text
-1. Clientes   2. Vendedores   3. Produtos   4. Cupons   5. Pedidos   6. Relatórios   0. Sair
-
-```
-
-Para rodar a suíte de testes automatizados (28 testes validando cálculo, estoque e LGPD):
+### 1. Clonar o repositório
 
 ```bash
-npm test
-
+git clone https://github.com/danielmoreiradev/mercadoagil-api.git
+cd mercadoagil-api
 ```
 
-### Roteiro rápido: o pedido de exemplo
-
-1. `5` (Pedidos), `1` (Criar pedido), ID ou CPF do cliente (ex: Ana Souza, CPF `12345678909`).
-2. `2` (Adicionar item): produto `1` (Mouse), quantidade `1`. Repita com o produto `4` (Livro de JavaScript), quantidade `1`.
-3. `3` (Aplicar cupom): `BEMVINDO10`. Repita com `PDA15`.
-4. `4` (Ver resumo): o total deve ser **R$ 193,00**.
-5. `5` (Confirmar pedido), `0` para voltar, `6` (Relatórios), `1` (Exibir relatório completo).
-
-## Banco de dados local — MercadoÁgil 2.0
-
-Copie o arquivo `.env.example` para `.env` e configure
-DATABASE_URL e SEED_PASSWORD.
-
-Instale as dependências:
+### 2. Instalar as dependências
 
 ```bash
 npm ci
 ```
 
-Inicie o banco local:
+### 3. Configurar as variáveis de ambiente
+
+Crie uma cópia do arquivo `.env.example` com o nome `.env`.
+
+No Windows (PowerShell):
+
+```powershell
+Copy-Item .env.example .env
+```
+
+No Linux ou macOS:
+
+```bash
+cp .env.example .env
+```
+
+Configure as seguintes variáveis:
+
+| Variável | Finalidade | Valor local |
+| --- | --- | --- |
+| `PORT` | Porta da API | `3000` |
+| `HOST` | Endereço do servidor | `127.0.0.1` |
+| `DATABASE_URL` | Conexão com o banco de dados | `postgres://postgres:postgres@127.0.0.1:5544/postgres` |
+| `DB_LOCAL` | Banco de desenvolvimento local | `pglite` |
+| `DB_SSL` | Configuração de SSL | `false` |
+| `JWT_SECRET` | Chave secreta da autenticação | Definir um valor forte e exclusivo |
+| `JWT_EXPIRES_IN` | Tempo de expiração do token | `2h` |
+| `SEED_PASSWORD` | Senha dos usuários de demonstração | Definir uma senha válida |
+| `NODE_ENV` | Ambiente de execução | `development` |
+
+Preencha `JWT_SECRET` e `SEED_PASSWORD` antes de iniciar a aplicação e executar os seeders.
+
+A `SEED_PASSWORD` deve possuir pelo menos 8 caracteres e não ultrapassar 72 bytes.
+
+Não versione o arquivo `.env`, a pasta `node_modules` ou a pasta `pgdata`.
+
+### 4. Iniciar o banco de dados local
+
+No primeiro terminal, execute:
 
 ```bash
 npm run db:start
 ```
 
-Em outro terminal, execute:
+O PGlite será iniciado no endereço `127.0.0.1`, utilizando a porta `5544` e armazenando os dados na pasta `pgdata`.
+
+Mantenha esse terminal aberto durante a execução da aplicação.
+
+### 5. Executar as migrations
+
+Em um segundo terminal, execute:
 
 ```bash
 npm run db:migrate
+```
+
+As migrations são responsáveis pela criação da estrutura do banco de dados.
+
+### 6. Executar os seeders
+
+```bash
 npm run db:seed
 ```
 
+Os seeders inserem os dados iniciais de demonstração, incluindo regiões, usuários, clientes, cupons, categorias, vendedores e produtos.
+
 Execute os seeders apenas uma vez em um banco vazio.
-Utilize uma senha exclusiva para os dados de demonstração.
 
-Não versione o arquivo .env nem a pasta pgdata.
+Caso apareça a mensagem `Configure uma SEED_PASSWORD valida no ambiente`, confira o preenchimento da variável no arquivo `.env`.
 
-Para executar os testes:
+Se algum seeder já tiver sido executado antes de um erro, verifique quais foram concluídos antes de repetir o comando, evitando registros duplicados.
+
+### 7. Iniciar a API
+
+Com o banco de dados em execução, utilize:
+
+```bash
+npm start
+```
+
+Acesse:
+
+- API: http://127.0.0.1:3000
+- Swagger: http://127.0.0.1:3000/docs
+
+Ao acessar a rota principal da API, a resposta esperada é:
+
+```json
+{
+  "nome": "MercadoÁgil 2.0"
+}
+```
+
+### 8. Documentação da API
+
+A documentação utiliza Swagger e OpenAPI 3.0.3 e está disponível na rota `/docs`.
+
+A interface disponibiliza suporte à autorização Bearer JWT.
+
+A cobertura da documentação das rotas está em revisão.
+
+### 9. Executar os testes automatizados
+
+Em outro terminal, execute:
 
 ```bash
 npm test
 ```
+
+Os testes abrangem validações, regras de negócio, cálculos, estoque, pedidos, middlewares, migrations, relacionamentos e disponibilização do Swagger.
+
+Na validação local realizada em 11/12/2026:
+
+- 69 testes executados.
+- 69 testes aprovados.
+- 0 falhas.
+- 0 testes ignorados.
+- 6 suítes de testes.
 
 ## Regras de negócio
 
