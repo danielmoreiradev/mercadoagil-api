@@ -217,7 +217,12 @@ O banco de dados relacional do **MercadoÁgil 2.0** é composto por **10 tabelas
 * **Privacidade e LGPD.** O CPF é validado estritamente no cadastro, mas é omitido (`undefined`) em listagens e buscas públicas.
 * **Testes Automatizados.** Suíte robusta construída com o executor nativo do Node.js (`node:test`), cobrindo cálculos, integridade de estoque e proteção de dados.
 
-## Quem fez o quê
+
+## Créditos e responsabilidades
+
+O MercadoÁgil 2.0 é uma evolução do projeto desenvolvido no Módulo 1 do Programadores do Amanhã, preservando as contribuições da equipe original e incorporando as melhorias desenvolvidas pela Squad 3 no Módulo 2.
+
+### Equipe original — Módulo 1 (M1)
 
 | Integrante | Responsabilidades |
 | --- | --- |
@@ -227,7 +232,18 @@ O banco de dados relacional do **MercadoÁgil 2.0** é composto por **10 tabelas
 | **Alef Barros** | Classes Estoque e Pedido, garantindo a integridade transacional. |
 | **Laissa Vitória** | Classe CupomDesconto, schemas e aplicação de limites e tetos de desconto. |
 | **Bruna Stefany** | `seed.js`, relatórios financeiros, testes automatizados, correções de integração e documentação. |
-| **Allen Lee** (M2) | Gerenciamento de cupons pela API (`POST`, `GET` e `DELETE` em `/api/cupons`, só para admin) com Sequelize, testes de aceite e documentação Swagger das rotas de cupom. |
+
+### Squad 3 — Módulo 2 (M2)
+
+| Integrante | Responsabilidades |
+| --- | --- |
+| **Daniel Moreira** | Estruturação da API REST com Express, middlewares, autenticação, autorização, documentação Swagger, testes e integração. |
+| **Patrick (patrickryam2)** | Configuração do PostgreSQL e Sequelize, modelagem do banco de dados, DER, normalização, migrations e seeders. |
+| **viicmartns** | Modelagem do catálogo, migrations e seeders de categorias, vendedores e produtos, CRUD de produtos e validações com Zod. |
+| **Sky Moura** | Implementação de rotas, controllers e consultas SQL dos relatórios, além da documentação sobre alternativas de banco de dados. |
+| **Alexsandro Souza Menezes** | Modelagem de pedidos, aplicação de cupons, confirmação, cancelamento e implementação das regras de negócio. |
+| **Allen Lee** | Gerenciamento de cupons pela API (`POST`, `GET` e `DELETE` em `/api/cupons`, só para admin) com Sequelize, testes de aceite e documentação Swagger das rotas de cupom. |
+| **Maria Vitória Espínola Carneiro** | Organização dos créditos e responsabilidades, atualização das instruções do README e revisão da documentação da API e do Swagger. |
 
 ## Prints do Terminal
 
