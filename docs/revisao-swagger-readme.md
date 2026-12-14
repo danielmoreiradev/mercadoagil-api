@@ -223,3 +223,140 @@ O principal ponto identificado foi a baixa cobertura da documentação OpenAPI n
 Recomenda-se uma nova validação após a integração das funcionalidades desenvolvidas nas demais branches e a aprovação dos PRs de documentação.
 
 Nenhum código-fonte da aplicação foi alterado durante esta revisão.
+
+## 11. Revisão complementar — 14/12/2026
+
+### 11.1. Identificação da revisão
+
+- Projeto: MercadoÁgil 2.0
+- Issue: #22
+- Responsável: Maria Vitória Espínola Carneiro
+- Data: 14/12/2026
+- Commit validado: `0253f8a`
+- Branch de revisão: `docs/revisao-final-swagger-readme`
+
+Esta seção complementa a revisão realizada em 11/12/2026, preservando os resultados anteriores como registro histórico da evolução do projeto.
+
+### 11.2. Ambiente publicado e revisão do README
+
+Foram conferidos os seguintes endereços:
+
+- API: https://mercadoagil-api-0rwh.onrender.com
+- Swagger: https://mercadoagil-api-0rwh.onrender.com/docs
+
+Os dois endereços estão corretamente registrados no README, nas seções de ambiente publicado e links.
+
+Não foi necessário modificar o README.
+
+### 11.3. Validação do Swagger
+
+A interface Swagger local foi acessada com sucesso.
+
+Foram identificadas 23 operações HTTP documentadas, distribuídas da seguinte forma:
+
+| Método HTTP | Operações documentadas |
+| --- | ---: |
+| GET | 11 |
+| POST | 8 |
+| PUT | 1 |
+| PATCH | 1 |
+| DELETE | 2 |
+| Total | 23 |
+
+Foi realizada a comparação entre os arquivos `swagger-ui-init.js` dos ambientes local e publicado no Render.
+
+| Verificação | Resultado |
+| --- | --- |
+| Swagger local | HTTP 200 |
+| Swagger publicado | HTTP 200 |
+| Comparação integral do conteúdo | True |
+| Correspondência da documentação | Confirmada |
+
+Os arquivos apresentaram conteúdo idêntico, confirmando a equivalência entre a documentação Swagger publicada e a documentação gerada localmente a partir do commit `0253f8a`.
+
+Essa comparação valida a documentação OpenAPI, mas não comprova isoladamente a versão de todo o código executado em produção.
+
+### 11.4. Testes automatizados
+
+Foi executado o comando `npm test` no ambiente local.
+
+Resultados:
+
+| Indicador | Resultado |
+| --- | ---: |
+| Testes executados | 148 |
+| Testes aprovados | 148 |
+| Falhas | 0 |
+| Suítes de testes | 18 |
+| Testes cancelados | 0 |
+| Testes ignorados | 0 |
+| Testes pendentes | 0 |
+| Taxa de aprovação | 100% |
+| Tempo de execução | 21,49 segundos |
+
+Foram aprovados os testes relacionados à autenticação, autorização, produtos, cupons, pedidos, estoque, relatórios, persistência e documentação Swagger.
+
+Os testes dos exemplos OpenAPI de pedidos também foram aprovados.
+
+### 11.5. Migrations e DER
+
+Foram identificadas 11 migrations no repositório.
+
+Todas foram executadas com sucesso no ambiente local utilizando PGLite. A consulta de status confirmou que as 11 migrations estavam com o status `up`, sem migrations pendentes.
+
+Em relação à revisão anterior, foi acrescentada a migration:
+
+- `202612100001-clientes-cpf-canonico.cjs`
+
+Também foram executados com sucesso os seis seeds do projeto no ambiente local.
+
+A atualização do DER foi confirmada pelo commit `c3b3b95`, integrado à main pelo PR #57.
+
+O arquivo atualizado encontra-se em:
+
+- `docs/img/der-mercadoagil.png`
+
+A confirmação refere-se à atualização do arquivo no Git, não a uma nova auditoria exaustiva do diagrama.
+
+### 11.6. Comparação com a revisão anterior
+
+| Indicador | 11/12/2026 | 14/12/2026 |
+| --- | ---: | ---: |
+| Operações documentadas no Swagger | 1 | 23 |
+| Testes aprovados | 69 | 148 |
+| Falhas | 0 | 0 |
+| Suítes de testes | 6 | 18 |
+| Migrations | 10 | 11 |
+| Endereço público da API | Não confirmado | Confirmado no README |
+| Swagger publicado | Não confirmado | Validado |
+| DER | Versão anterior | Atualização confirmada |
+| Commit revisado | `fa6c894` | `0253f8a` |
+
+### 11.7. Situação das inconsistências anteriores
+
+- INC-01: documentação ampliada de 1 para 23 operações.
+- INC-02: README atualizado pela equipe por meio do PR #55.
+- INC-03: testes de autenticação e autorização aprovados.
+- INC-04: operações de confirmação, cancelamento e aplicação de cupons documentadas e contempladas nos testes.
+- INC-05 e INC-06: não reavaliadas individualmente nesta revisão complementar.
+- INC-07: endereços públicos registrados corretamente no README.
+
+### 11.8. Limitações e escopo
+
+O banco de produção permanece em processo de validação pela equipe responsável.
+
+Não foram executadas migrations, seeds ou operações de escrita no banco de produção.
+
+As consultas ao ambiente publicado limitaram-se à validação da documentação Swagger.
+
+Nenhum código-fonte da aplicação foi alterado.
+
+### 11.9. Conclusão da revisão complementar
+
+Os resultados obtidos correspondem aos indicadores informados pela equipe.
+
+Foram confirmadas 23 operações documentadas no Swagger, 148 testes aprovados, nenhuma falha, 18 suítes de testes, 11 migrations aplicadas localmente e a atualização do DER no repositório.
+
+Os links registrados no README estão corretos, e a documentação Swagger publicada no Render apresenta conteúdo idêntico à documentação local do commit `0253f8a`.
+
+A revisão documental foi concluída, mantendo a validação do banco de produção fora do escopo desta atividade.
