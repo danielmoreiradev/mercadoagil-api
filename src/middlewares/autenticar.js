@@ -7,10 +7,10 @@ function naoAutorizado(res) {
 }
 
 export async function autenticar(req, res, next) {
-  const segredo = segredoJwt();
   const token = /^Bearer\s+(\S+)$/i.exec(req.get('authorization') || '')?.[1];
   if (!token) return naoAutorizado(res);
 
+  const segredo = segredoJwt();
   let payload;
   try {
     payload = jwt.verify(token, segredo, { algorithms: ['HS256'] });
