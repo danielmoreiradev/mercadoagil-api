@@ -55,6 +55,77 @@ Abra o [Swagger local](http://127.0.0.1:3000/docs). Para testar, com o banco loc
 
 O serviço usa PostgreSQL no Render e executa migrations antes de iniciar (`npm run db:migrate && npm start`). A carga inicial e a validação final em produção são acompanhadas na issue #23.
 
+### Completar a carga de demonstração no Render (Issue #23)
+
+Execute após o merge e a publicação da versão corrigida, na raiz do clone oficial e com a árvore de trabalho limpa. No painel do PostgreSQL usado pelo serviço, confirme o **Hostname** externo, o **Database** e a **External Database URL**. A conexão externa precisa estar permitida para seu IP. Use uma senha de demonstração exclusiva, com pelo menos 8 caracteres e até 72 bytes, diferente da senha do administrador. Guarde a senha para retomar a carga, caso necessário. [Conexão externa ao Render Postgres](https://render.com/docs/postgresql-creating-connecting#external-connections)
+
+```powershell
+& {
+    $ErrorActionPreference = 'Stop'
+    $origem = git remote get-url origin
+    if ($LASTEXITCODE -ne 0 -or $origem -notin @(
+        'https://github.com/danielmoreiradev/mercadoagil-api.git',
+        'https://github.com/danielmoreiradev/mercadoagil-api',
+        'git@github.com:danielmoreiradev/mercadoagil-api.git'
+    )) { throw 'Execute no clone oficial da Squad 3.' }
+
+    $alteracoes = git status --porcelain
+    if ($LASTEXITCODE -ne 0 -or $alteracoes) { throw 'Use um clone sem alterações pendentes.' }
+    git switch main
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao trocar para a main local.' }
+    git pull --ff-only origin main
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao atualizar a main por fast-forward.' }
+    $local = git rev-parse HEAD
+    $oficial = git rev-parse FETCH_HEAD
+    if ($LASTEXITCODE -ne 0 -or $local -ne $oficial -or
+        !(Test-Path -LiteralPath '.\scripts\carga-demonstracao-render.cjs' -PathType Leaf)) {
+        throw 'A main local precisa coincidir com a main oficial já corrigida.'
+    }
+
+    npm.cmd ci --ignore-scripts --no-audit --no-fund
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar as dependências do lockfile.' }
+
+    function Ler-Segredo($rotulo) {
+        $segredo = Read-Host $rotulo -AsSecureString
+        try { [System.Net.NetworkCredential]::new('', $segredo).Password }
+        finally { $segredo.Dispose() }
+    }
+
+    $variaveis = 'NODE_ENV', 'ALLOW_DEMO_SEED', 'DEMO_SEED_PASSWORD', 'DATABASE_URL', 'DB_LOCAL'
+    $anterior = @{}
+    foreach ($nome in $variaveis) {
+        $anterior[$nome] = [Environment]::GetEnvironmentVariable($nome, 'Process')
+    }
+
+    try {
+        $hostRender = Read-Host 'Hostname externo exibido no painel do PostgreSQL'
+        $bancoRender = Read-Host 'Nome do banco (Database) exibido no mesmo painel'
+        $env:DATABASE_URL = Ler-Segredo 'External Database URL'
+        $env:DEMO_SEED_PASSWORD = Ler-Segredo 'Senha exclusiva de demonstração'
+        $env:NODE_ENV = 'production'
+        $env:ALLOW_DEMO_SEED = 'true'
+        Remove-Item Env:DB_LOCAL -ErrorAction SilentlyContinue
+
+        node .\scripts\carga-demonstracao-render.cjs "$hostRender" "$bancoRender"
+        if ($LASTEXITCODE -ne 0) { throw 'Carga ou conferência interrompida.' }
+    }
+    finally {
+        foreach ($nome in $variaveis) {
+            if ($null -eq $anterior[$nome]) {
+                Remove-Item -LiteralPath "Env:$nome" -ErrorAction SilentlyContinue
+            }
+            else {
+                [Environment]::SetEnvironmentVariable($nome, $anterior[$nome], 'Process')
+            }
+        }
+    }
+}
+```
+
+O script confere o banco, as migrations do repositório e o administrador criado na carga inicial. Antes e depois da execução, informa as quantidades dos registros esperados, sem contar dados de outros usuários. Executa, na ordem, os seeders `202612030002-seed-usuarios-clientes.cjs`, `202612030005-seed-vendedores.cjs` e `202612030006-seed-produtos.cjs`, com TLS e verificação do certificado. As variáveis da sessão são restauradas ao sair.
+
+Ao terminar, confira no terminal **3 clientes, 3 vendedores e 8 produtos**. O script também confirma a preservação do administrador, verifica `/`, `/docs/`, a listagem e os oito detalhes de produto, além do HTTP 401 nas rotas protegidas sem token. Se houver erro, corrija a causa e repita com a mesma senha de demonstração. A validação completa da issue #23 ainda inclui login, acesso por papel e persistência após reinício no Render.
+
 ## Regras de negócio
 
 ### Estoque: tudo ou nada

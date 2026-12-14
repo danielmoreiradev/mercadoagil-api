@@ -1,83 +1,139 @@
-﻿
-'use strict';
+﻿'use strict';
 
-function verificarAmbiente() {
-  const ambiente = process.env.NODE_ENV;
+const {
+  demonstracaoAutorizadaEmProducao,
+  verificarAmbienteDemonstracao,
+  lerSenhaDemo,
+  verificarSenhaDeUsuarioDemo,
+  vendedoresDemo,
+  produtosDemo,
+} = require('../config/seed-demonstracao.cjs');
 
-  if (!['development', 'test'].includes(ambiente)) {
+async function consultarVendedoresDemo(queryInterface, transaction) {
+  const [perfis] = await queryInterface.sequelize.query(
+    `SELECT v.id, v.cnpj, u.email, u.senha_hash
+     FROM vendedores v JOIN usuarios u ON u.id = v.usuario_id
+     WHERE u.papel = 'vendedor' AND u.email IN (:emails)`,
+    {
+      replacements: { emails: vendedoresDemo.map((vendedor) => vendedor.email) },
+      transaction,
+    }
+  );
+
+  const senhaDemo = lerSenhaDemo();
+  const vendedores = [];
+  for (const vendedor of vendedoresDemo) {
+    const perfil = perfis.find((item) => item.email === vendedor.email && item.cnpj === vendedor.cnpj);
+    if (!perfil) continue;
+
+    await verificarSenhaDeUsuarioDemo(perfil, senhaDemo);
+    vendedores.push({ id: perfil.id, nome_loja: vendedor.nome_loja });
+  }
+  return vendedores;
+}
+
+async function carregarProdutos(queryInterface, transaction) {
+  const categoriasEsperadas = ['eletronicos', 'livros', 'alimentos'];
+  const vendedoresEsperados = ['TechBahia', 'Livraria Sol', 'Vendedor 3'];
+
+  const [categorias] = await queryInterface.sequelize.query(
+    'SELECT id, nome FROM categorias',
+    { transaction }
+  );
+
+  const vendedores = transaction
+    ? await consultarVendedoresDemo(queryInterface, transaction)
+    : (await queryInterface.sequelize.query('SELECT id, nome_loja FROM vendedores'))[0];
+
+  const mapaCategorias = Object.fromEntries(
+    categorias.map((categoria) => [categoria.nome, categoria.id])
+  );
+
+  const categoriasAusentes = categoriasEsperadas.filter(
+    (nome) => mapaCategorias[nome] === undefined
+  );
+
+  if (categoriasAusentes.length > 0) {
     throw new Error(
-      `Seeder de demonstração bloqueado para o ambiente: ${ambiente || 'não definido'}`
+      `Categorias obrigatórias não encontradas antes de rodar o seeder de produtos: ${categoriasAusentes.join(', ')}.`
     );
+  }
+
+  const mapaVendedores = Object.fromEntries(
+    vendedores.map((vendedor) => [vendedor.nome_loja, vendedor.id])
+  );
+
+  const vendedoresAusentes = vendedoresEsperados.filter(
+    (nomeLoja) => mapaVendedores[nomeLoja] === undefined
+  );
+
+  if (vendedoresAusentes.length > 0) {
+    throw new Error(
+      `Vendedores obrigatórios não encontrados antes de rodar o seeder de produtos: ${vendedoresAusentes.join(', ')}.`
+    );
+  }
+
+  const produtosParaInserir = produtosDemo.map((produto) => ({
+    nome: produto.nome,
+    preco: produto.preco,
+    estoque: 10,
+    categoria_id: mapaCategorias[produto.categoria],
+    vendedor_id: mapaVendedores[produto.vendedor],
+  }));
+
+  if (!transaction) {
+    await queryInterface.bulkInsert('produtos', produtosParaInserir);
+    return;
+  }
+
+  const [existentes] = await queryInterface.sequelize.query(
+    'SELECT nome, vendedor_id, categoria_id FROM produtos WHERE vendedor_id IN (:ids) AND nome IN (:nomes)',
+    {
+      replacements: {
+        ids: Object.values(mapaVendedores),
+        nomes: produtosDemo.map((produto) => produto.nome),
+      },
+      transaction,
+    }
+  );
+
+  const novosProdutos = produtosParaInserir.filter((produto) => {
+    const encontrados = existentes.filter(
+      (existente) => existente.vendedor_id === produto.vendedor_id && existente.nome === produto.nome
+    );
+    if (encontrados.length > 1 || (encontrados[0] && encontrados[0].categoria_id !== produto.categoria_id)) {
+      throw new Error(`Há um conflito de identidade no produto de demonstração ${produto.nome}.`);
+    }
+
+    return encontrados.length === 0;
+  });
+
+  if (novosProdutos.length > 0) {
+    await queryInterface.bulkInsert('produtos', novosProdutos, { transaction });
   }
 }
 
-const produtosDemo = [
-  { nome: 'Mouse', categoria: 'eletronicos', vendedor: 'TechBahia', preco: 120.0 },
-  { nome: 'Produto Eletrônico 2', categoria: 'eletronicos', vendedor: 'TechBahia', preco: 150.0 },
-  { nome: 'Produto Eletrônico 3', categoria: 'eletronicos', vendedor: 'TechBahia', preco: 200.0 },
-  { nome: 'Livro de JavaScript', categoria: 'livros', vendedor: 'Livraria Sol', preco: 80.0 },
-  { nome: 'Livro 2', categoria: 'livros', vendedor: 'Livraria Sol', preco: 60.0 },
-  { nome: 'Livro 3', categoria: 'livros', vendedor: 'Livraria Sol', preco: 70.0 },
-  { nome: 'Alimento 1', categoria: 'alimentos', vendedor: 'Vendedor 3', preco: 25.0 },
-  { nome: 'Alimento 2', categoria: 'alimentos', vendedor: 'Vendedor 3', preco: 35.0 },
-];
-
 module.exports = {
   async up(queryInterface) {
-    verificarAmbiente();
+    verificarAmbienteDemonstracao();
 
-    const categoriasEsperadas = ['eletronicos', 'livros', 'alimentos'];
-    const vendedoresEsperados = ['TechBahia', 'Livraria Sol', 'Vendedor 3'];
-
-    const [categorias] = await queryInterface.sequelize.query(
-      'SELECT id, nome FROM categorias'
-    );
-
-    const [vendedores] = await queryInterface.sequelize.query(
-      'SELECT id, nome_loja FROM vendedores'
-    );
-
-    const mapaCategorias = Object.fromEntries(
-      categorias.map((categoria) => [categoria.nome, categoria.id])
-    );
-
-    const categoriasAusentes = categoriasEsperadas.filter(
-      (nome) => mapaCategorias[nome] === undefined
-    );
-
-    if (categoriasAusentes.length > 0) {
-      throw new Error(
-        `Categorias obrigatórias não encontradas antes de rodar o seeder de produtos: ${categoriasAusentes.join(', ')}.`
-      );
+    if (!demonstracaoAutorizadaEmProducao()) {
+      await carregarProdutos(queryInterface);
+      return;
     }
 
-    const mapaVendedores = Object.fromEntries(
-      vendedores.map((vendedor) => [vendedor.nome_loja, vendedor.id])
-    );
-
-    const vendedoresAusentes = vendedoresEsperados.filter(
-      (nomeLoja) => mapaVendedores[nomeLoja] === undefined
-    );
-
-    if (vendedoresAusentes.length > 0) {
-      throw new Error(
-        `Vendedores obrigatórios não encontrados antes de rodar o seeder de produtos: ${vendedoresAusentes.join(', ')}.`
+    await queryInterface.sequelize.transaction(async (transaction) => {
+      // O catálogo não tem uma restrição única para nome e vendedor.
+      await queryInterface.sequelize.query(
+        'LOCK TABLE produtos IN SHARE ROW EXCLUSIVE MODE',
+        { transaction }
       );
-    }
-
-    const produtosParaInserir = produtosDemo.map((produto) => ({
-      nome: produto.nome,
-      preco: produto.preco,
-      estoque: 10,
-      categoria_id: mapaCategorias[produto.categoria],
-      vendedor_id: mapaVendedores[produto.vendedor],
-    }));
-
-    await queryInterface.bulkInsert('produtos', produtosParaInserir);
+      await carregarProdutos(queryInterface, transaction);
+    });
   },
 
   async down(queryInterface, Sequelize) {
-    verificarAmbiente();
+    verificarAmbienteDemonstracao({ rollback: true });
 
     await queryInterface.sequelize.transaction(async (transaction) => {
       const [produtos] = await queryInterface.sequelize.query(
